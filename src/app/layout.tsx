@@ -7,7 +7,9 @@ const siteUrl = (
 ).replace(/\/$/, '');
 
 const gaMeasurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
-const googleSiteVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
+const googleSiteVerification =
+  process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION ||
+  'IOQyzhuyJJQjHeejrxJwLunfeb5IoOjuuxvRrKlHJV0';
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
