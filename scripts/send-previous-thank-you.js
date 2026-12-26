@@ -54,18 +54,60 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-function buildThankYouEmail(recipient, config) {
-  const safeName = escapeHtml((recipient.name || 'there').trim());
-  const firstName = (recipient.name || 'there').trim().split(/\s+/)[0] || 'there';
-  const safeFirstName = escapeHtml(firstName);
-  const siteUrl = (
-    process.env.NEXT_PUBLIC_APP_URL || 'https://independent-minds-initiative.onrender.com'
-  ).replace(/\/$/, '');
+function formatCandidateName(rawName) {
+  const cleaned = String(rawName || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return 'there';
 
-  const paragraphsHtml = config.paragraphs
+  return cleaned
+    .split(' ')
+    .map((word) => {
+      if (/^([A-Za-z]\.)+[A-Za-z]?$/.test(word)) return word.toUpperCase();
+      if (word.length <= 2 && word === word.toUpperCase()) return word;
+      if (word === word.toUpperCase() || word === word.toLowerCase()) {
+        return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+      }
+      return word;
+    })
+    .join(' ');
+}
+
+function getPurposeLine(rawRole) {
+  const role = String(rawRole || '').trim().toLowerCase();
+  if (role.includes('volunteering') || role === 'वॉलंटियरिंग') {
+    return 'Thank you for reaching out about volunteering with Independent Minds Initiative! Our team will review your details and connect with you regarding opportunities to contribute.';
+  }
+  if (role.includes('event') || role.includes('program') || role === 'इवेंट्स और प्रोग्राम') {
+    return 'Thank you for reaching out about events and programs at Independent Minds Initiative! We will keep you updated on upcoming sessions and activities.';
+  }
+  if (role.includes('learning')) {
+    return 'Thank you for reaching out to learn more about Independent Minds Initiative! We are glad to have your curiosity and interest in our work.';
+  }
+  if (role.includes('collaborat') || role.includes('partner')) {
+    return 'Thank you for reaching out about collaborating and partnering with Independent Minds Initiative! Our team will follow up with you soon.';
+  }
+  if (role.includes('writing') || role.includes('contribut')) {
+    return 'Thank you for reaching out about writing and contributing to Independent Minds Initiative! Our editorial team will get in touch with you soon.';
+  }
+  return 'Thank you for reaching out about joining the Independent Minds Initiative community!';
+}
+
+function buildThankYouEmail(recipient, config) {
+  const displayName = formatCandidateName(recipient.name);
+  const safeName = escapeHtml(displayName);
+  const purposeLine = getPurposeLine(recipient.role);
+  const envSiteUrl = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/$/, '');
+  const siteUrl =
+    envSiteUrl && !/localhost|127\.0\.0\.1/i.test(envSiteUrl)
+      ? envSiteUrl
+      : 'https://independent-minds-initiative.onrender.com';
+
+  const allParagraphs = [purposeLine, ...config.paragraphs];
+  const paragraphsHtml = allParagraphs
     .map(
       (p) =>
-        `<p style="margin:0 0 16px; color:#e6dfd1; font-size:15px; line-height:1.65;">${escapeHtml(p)}</p>`
+        `<p style="margin:0 0 16px; color:#374151; font-size:15px; line-height:1.65;">${escapeHtml(p)}</p>`
     )
     .join('\n          ');
 
@@ -76,40 +118,35 @@ function buildThankYouEmail(recipient, config) {
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
     </head>
-    <body style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color:#071727; color:#f4eddf; margin:0; padding:30px 15px;">
-      <div style="max-width:600px; margin:0 auto; background-color:#0c2033; border:1px solid rgba(217, 189, 120, 0.4); border-radius:8px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,0.45);">
-        <div style="background-color:#10283d; padding:26px 30px; border-bottom:2px solid #d9bd78; text-align:center;">
-          <h1 style="margin:0; color:#d9bd78; font-size:20px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase;">Independent Minds Initiative</h1>
-          <p style="margin:6px 0 0; color:#b4c0c8; font-size:13px; font-style:italic;">${escapeHtml(config.tagline)}</p>
+    <body style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color:#ffffff; color:#1f2937; margin:0; padding:24px 16px;">
+      <div style="max-width:560px; margin:0 auto; border:1px solid #e5e7eb; border-radius:6px; overflow:hidden;">
+        <div style="background-color:#071727; padding:20px 24px; border-bottom:2px solid #d9bd78;">
+          <p style="margin:0; color:#d9bd78; font-size:17px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase;">Independent Minds Initiative</p>
+          <p style="margin:4px 0 0; color:#d1d5db; font-size:12px;">${escapeHtml(config.tagline)}</p>
         </div>
-        <div style="padding:30px;">
-          <p style="margin:0 0 16px; color:#f4eddf; font-size:16px; font-weight:600;">${escapeHtml(config.greetingPrefix)} ${safeFirstName},</p>
+        <div style="padding:24px;">
+          <p style="margin:0 0 16px; color:#111827; font-size:15px; font-weight:600;">${escapeHtml(config.greetingPrefix)} ${safeName},</p>
           ${paragraphsHtml}
 
-          <div style="margin:26px 0; padding:20px; background-color:#071727; border:1px solid rgba(217,189,120,0.25); border-radius:6px; text-align:center;">
-            <p style="margin:0 0 14px; font-size:12px; letter-spacing:0.12em; text-transform:uppercase; color:#d9bd78; font-weight:700;">Join &amp; Follow Us</p>
-
-            <a href="${config.links.whatsapp}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin:6px 6px; padding:12px 22px; background-color:#25D366; color:#ffffff; font-weight:700; text-decoration:none; border-radius:5px; font-size:14px;">
-              Join WhatsApp Channel ↗
-            </a>
-
-            <a href="${config.links.youtube}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin:6px 6px; padding:12px 22px; background-color:#FF0000; color:#ffffff; font-weight:700; text-decoration:none; border-radius:5px; font-size:14px;">
-              Subscribe on YouTube ↗
-            </a>
-
-            <div style="margin-top:14px;">
-              <a href="${config.links.instagram}" target="_blank" rel="noopener noreferrer" style="color:#d9bd78; font-size:13px; text-decoration:underline;">
-                Follow us on Instagram ↗
-              </a>
-            </div>
+          <div style="margin:22px 0; padding:16px 18px; background-color:#f9fafb; border:1px solid #e5e7eb; border-radius:4px;">
+            <p style="margin:0 0 10px; font-size:12px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#071727;">Join &amp; Follow Us</p>
+            <p style="margin:0 0 8px; font-size:14px; line-height:1.6;">
+              WhatsApp Channel: <a href="${config.links.whatsapp}" target="_blank" rel="noopener noreferrer" style="color:#0f4c81; text-decoration:underline;">Join here</a>
+            </p>
+            <p style="margin:0 0 8px; font-size:14px; line-height:1.6;">
+              YouTube: <a href="${config.links.youtube}" target="_blank" rel="noopener noreferrer" style="color:#0f4c81; text-decoration:underline;">Subscribe here</a>
+            </p>
+            <p style="margin:0; font-size:14px; line-height:1.6;">
+              Instagram: <a href="${config.links.instagram}" target="_blank" rel="noopener noreferrer" style="color:#0f4c81; text-decoration:underline;">Follow here</a>
+            </p>
           </div>
 
-          <p style="margin:20px 0 4px; color:#e6dfd1; font-size:15px; line-height:1.6;">${escapeHtml(config.signOff)}</p>
-          <p style="margin:0; color:#d9bd78; font-size:15px; font-weight:700;">${escapeHtml(config.teamName)}</p>
+          <p style="margin:20px 0 4px; color:#374151; font-size:15px; line-height:1.6;">${escapeHtml(config.signOff)}</p>
+          <p style="margin:0; color:#071727; font-size:15px; font-weight:700;">${escapeHtml(config.teamName)}</p>
         </div>
-        <div style="background:#071727; padding:18px 30px; text-align:center; border-top:1px solid rgba(244,237,223,0.12); font-size:12px; color:#8797a4;">
-          Sent personally to <strong>${safeName}</strong> &middot; <a href="${siteUrl}" style="color:#d9bd78; text-decoration:none;">Visit Website</a><br>
-          Questions? Simply reply to this email or write to <a href="mailto:${ADMIN_EMAIL}" style="color:#d9bd78; text-decoration:none;">${ADMIN_EMAIL}</a>
+        <div style="background:#f9fafb; padding:14px 24px; border-top:1px solid #e5e7eb; font-size:12px; color:#6b7280;">
+          Independent Minds Initiative | <a href="${siteUrl}" style="color:#0f4c81; text-decoration:none;">Visit Website</a><br>
+          Questions? Reply to this email or write to <a href="mailto:${ADMIN_EMAIL}" style="color:#0f4c81; text-decoration:none;">${ADMIN_EMAIL}</a>
         </div>
       </div>
     </body>
@@ -117,9 +154,9 @@ function buildThankYouEmail(recipient, config) {
   `;
 
   const text = [
-    `${config.greetingPrefix} ${firstName},`,
+    `${config.greetingPrefix} ${displayName},`,
     '',
-    ...config.paragraphs.flatMap((p) => [p, '']),
+    ...allParagraphs.flatMap((p) => [p, '']),
     `Join our WhatsApp Channel: ${config.links.whatsapp}`,
     `Subscribe on YouTube: ${config.links.youtube}`,
     `Follow on Instagram: ${config.links.instagram}`,
