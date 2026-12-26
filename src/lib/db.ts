@@ -770,6 +770,9 @@ export async function addApplication(
         agreeToContact: created.agreeToContact,
         emailSent: created.emailSent,
         emailStatusMessage: created.emailStatusMessage,
+        thankYouSent: created.thankYouSent,
+        thankYouSentAt: created.thankYouSentAt ? new Date(created.thankYouSentAt).toISOString() : undefined,
+        thankYouStatusMessage: created.thankYouStatusMessage,
         createdAt: new Date(created.createdAt).toISOString(),
       };
     }
@@ -791,6 +794,51 @@ export async function addApplication(
   return newApp;
 }
 
+export async function updateApplicationEmailStatus(
+  id: string,
+  updates: {
+    emailSent?: boolean;
+    emailStatusMessage?: string;
+    thankYouSent?: boolean;
+    thankYouSentAt?: string;
+    thankYouStatusMessage?: string;
+  }
+): Promise<boolean> {
+  if (isMongoDbConfigured()) {
+    const conn = await connectToDatabase();
+    if (conn) {
+      const setPayload: Record<string, unknown> = {};
+      if (updates.emailSent !== undefined) setPayload.emailSent = updates.emailSent;
+      if (updates.emailStatusMessage !== undefined) setPayload.emailStatusMessage = updates.emailStatusMessage;
+      if (updates.thankYouSent !== undefined) setPayload.thankYouSent = updates.thankYouSent;
+      if (updates.thankYouSentAt !== undefined) setPayload.thankYouSentAt = new Date(updates.thankYouSentAt);
+      if (updates.thankYouStatusMessage !== undefined) setPayload.thankYouStatusMessage = updates.thankYouStatusMessage;
+
+      if (Object.keys(setPayload).length === 0) return true;
+
+      let res = null;
+      if (mongoose.Types.ObjectId.isValid(id)) {
+        res = await ApplicationModel.findByIdAndUpdate(id, { $set: setPayload });
+      }
+      if (!res) {
+        res = await ApplicationModel.findOneAndUpdate({ customId: id }, { $set: setPayload });
+      }
+      return Boolean(res);
+    }
+  }
+
+  // Local fallback
+  const db = await readDb();
+  const app = db.applications.find((a) => a.id === id);
+  if (!app) return false;
+
+  Object.assign(app, updates);
+  if (fs.existsSync(DB_FILE)) {
+    await writeDb(db);
+  }
+  return true;
+}
+
 export async function getApplications(): Promise<CommunityApplication[]> {
   if (isMongoDbConfigured()) {
     const conn = await connectToDatabase();
@@ -806,6 +854,9 @@ export async function getApplications(): Promise<CommunityApplication[]> {
         agreeToContact: a.agreeToContact,
         emailSent: a.emailSent,
         emailStatusMessage: a.emailStatusMessage,
+        thankYouSent: a.thankYouSent,
+        thankYouSentAt: a.thankYouSentAt ? new Date(a.thankYouSentAt).toISOString() : undefined,
+        thankYouStatusMessage: a.thankYouStatusMessage,
         createdAt: new Date(a.createdAt).toISOString(),
       }));
     }

@@ -38,6 +38,9 @@ export interface CommunityApplication {
   createdAt: string;
   emailSent: boolean;
   emailStatusMessage?: string;
+  thankYouSent?: boolean;
+  thankYouSentAt?: string;
+  thankYouStatusMessage?: string;
 }
 
 export interface AdminUser {

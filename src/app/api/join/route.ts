@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addApplication } from '@/lib/db';
-import { sendApplicationEmail } from '@/lib/mailer';
+import { addApplication, updateApplicationEmailStatus } from '@/lib/db';
+import { sendApplicationEmail, sendThankYouEmail } from '@/lib/mailer';
 import { checkRateLimit } from '@/lib/rate-limiter';
 
 export async function POST(req: NextRequest) {
@@ -50,16 +50,45 @@ export async function POST(req: NextRequest) {
       emailSent: false,
     });
 
-    // Send email notification to Independentminds.in@gmail.com
-    const emailResult = await sendApplicationEmail(application);
-    application.emailSent = emailResult.success;
-    application.emailStatusMessage = emailResult.message;
+    // Send admin notification AND personal thank-you email to the applicant (no CC/BCC)
+    const [adminMailSettled, thankYouSettled] = await Promise.allSettled([
+      sendApplicationEmail(application),
+      sendThankYouEmail({
+        name: application.name,
+        email: application.email,
+        role: application.role,
+      }),
+    ]);
+
+    const adminEmailResult =
+      adminMailSettled.status === 'fulfilled'
+        ? adminMailSettled.value
+        : { success: false, message: String(adminMailSettled.reason) };
+
+    const thankYouResult =
+      thankYouSettled.status === 'fulfilled'
+        ? thankYouSettled.value
+        : { success: false, message: String(thankYouSettled.reason) };
+
+    // Persist email delivery statuses back to the database
+    try {
+      await updateApplicationEmailStatus(application.id, {
+        emailSent: adminEmailResult.success,
+        emailStatusMessage: adminEmailResult.message,
+        thankYouSent: thankYouResult.success,
+        thankYouSentAt: thankYouResult.success ? new Date().toISOString() : undefined,
+        thankYouStatusMessage: thankYouResult.message,
+      });
+    } catch (statusErr) {
+      console.warn('Could not persist email status flags:', statusErr);
+    }
 
     return NextResponse.json({
       success: true,
       message:
-        'Thank you! Your registration has been received. Our team will reach out to you shortly.',
+        'Thank you! Your registration has been received. Please check your inbox for our welcome message.',
       applicationId: application.id,
+      thankYouEmailSent: thankYouResult.success,
     });
   } catch (err: unknown) {
     console.error('Error handling community application:', err);

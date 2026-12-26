@@ -11,6 +11,9 @@ export interface IApplication extends Document {
   agreeToContact: boolean;
   emailSent: boolean;
   emailStatusMessage?: string;
+  thankYouSent: boolean;
+  thankYouSentAt?: Date;
+  thankYouStatusMessage?: string;
   createdAt: Date;
 }
 
@@ -25,6 +28,9 @@ const ApplicationSchema = new Schema<IApplication>(
     agreeToContact: { type: Boolean, required: true },
     emailSent: { type: Boolean, default: false },
     emailStatusMessage: { type: String },
+    thankYouSent: { type: Boolean, default: false },
+    thankYouSentAt: { type: Date },
+    thankYouStatusMessage: { type: String },
     createdAt: { type: Date, default: Date.now, index: true },
   },
   {

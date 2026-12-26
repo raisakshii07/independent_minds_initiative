@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { CommunityApplication } from './types';
+import welcomeEmailConfig from './welcome-email.json';
 
 const ADMIN_EMAIL = 'Independentminds.in@gmail.com';
 
@@ -137,6 +138,141 @@ export async function sendApplicationEmail(
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error('Failed to send application email:', errorMsg);
+    return { success: false, message: errorMsg };
+  }
+}
+
+export interface ThankYouRecipient {
+  name: string;
+  email: string;
+  role?: string;
+}
+
+export function buildThankYouEmailContent(recipient: ThankYouRecipient): {
+  subject: string;
+  html: string;
+  text: string;
+} {
+  const safeName = escapeHtml(recipient.name?.trim() || 'there');
+  const firstName = recipient.name?.trim().split(/\s+/)[0] || 'there';
+  const safeFirstName = escapeHtml(firstName);
+  const { subject, greetingPrefix, paragraphs, signOff, teamName, tagline, links } = welcomeEmailConfig;
+  const siteUrl = (
+    process.env.NEXT_PUBLIC_APP_URL || 'https://independent-minds-initiative.onrender.com'
+  ).replace(/\/$/, '');
+
+  const paragraphsHtml = paragraphs
+    .map(
+      (p) =>
+        `<p style="margin:0 0 16px; color:#e6dfd1; font-size:15px; line-height:1.65;">${escapeHtml(p)}</p>`
+    )
+    .join('\n          ');
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    </head>
+    <body style="font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color:#071727; color:#f4eddf; margin:0; padding:30px 15px;">
+      <div style="max-width:600px; margin:0 auto; background-color:#0c2033; border:1px solid rgba(217, 189, 120, 0.4); border-radius:8px; overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,0.45);">
+        <div style="background-color:#10283d; padding:26px 30px; border-bottom:2px solid #d9bd78; text-align:center;">
+          <h1 style="margin:0; color:#d9bd78; font-size:20px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase;">Independent Minds Initiative</h1>
+          <p style="margin:6px 0 0; color:#b4c0c8; font-size:13px; font-style:italic;">${escapeHtml(tagline)}</p>
+        </div>
+        <div style="padding:30px;">
+          <p style="margin:0 0 16px; color:#f4eddf; font-size:16px; font-weight:600;">${escapeHtml(greetingPrefix)} ${safeFirstName},</p>
+          ${paragraphsHtml}
+
+          <div style="margin:26px 0; padding:20px; background-color:#071727; border:1px solid rgba(217,189,120,0.25); border-radius:6px; text-align:center;">
+            <p style="margin:0 0 14px; font-size:12px; letter-spacing:0.12em; text-transform:uppercase; color:#d9bd78; font-weight:700;">Join &amp; Follow Us</p>
+
+            <a href="${links.whatsapp}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin:6px 6px; padding:12px 22px; background-color:#25D366; color:#ffffff; font-weight:700; text-decoration:none; border-radius:5px; font-size:14px;">
+              Join WhatsApp Channel ↗
+            </a>
+
+            <a href="${links.youtube}" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin:6px 6px; padding:12px 22px; background-color:#FF0000; color:#ffffff; font-weight:700; text-decoration:none; border-radius:5px; font-size:14px;">
+              Subscribe on YouTube ↗
+            </a>
+
+            <div style="margin-top:14px;">
+              <a href="${links.instagram}" target="_blank" rel="noopener noreferrer" style="color:#d9bd78; font-size:13px; text-decoration:underline;">
+                Follow us on Instagram ↗
+              </a>
+            </div>
+          </div>
+
+          <p style="margin:20px 0 4px; color:#e6dfd1; font-size:15px; line-height:1.6;">${escapeHtml(signOff)}</p>
+          <p style="margin:0; color:#d9bd78; font-size:15px; font-weight:700;">${escapeHtml(teamName)}</p>
+        </div>
+        <div style="background:#071727; padding:18px 30px; text-align:center; border-top:1px solid rgba(244,237,223,0.12); font-size:12px; color:#8797a4;">
+          Sent personally to <strong>${safeName}</strong> &middot; <a href="${siteUrl}" style="color:#d9bd78; text-decoration:none;">Visit Website</a><br>
+          Questions? Simply reply to this email or write to <a href="mailto:${ADMIN_EMAIL}" style="color:#d9bd78; text-decoration:none;">${ADMIN_EMAIL}</a>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  const text = [
+    `${greetingPrefix} ${firstName},`,
+    '',
+    ...paragraphs.flatMap((p) => [p, '']),
+    `Join our WhatsApp Channel: ${links.whatsapp}`,
+    `Subscribe on YouTube: ${links.youtube}`,
+    `Follow on Instagram: ${links.instagram}`,
+    '',
+    signOff,
+    teamName,
+    tagline,
+    '',
+    `Website: ${siteUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+/**
+ * Sends a personal thank-you email strictly to one recipient (no CC or BCC).
+ */
+export async function sendThankYouEmail(
+  recipient: ThankYouRecipient
+): Promise<{ success: boolean; message: string }> {
+  const transporter = createTransporter();
+  const recipientEmail = recipient.email?.trim().toLowerCase();
+
+  if (!recipientEmail || !recipientEmail.includes('@')) {
+    return { success: false, message: 'Invalid recipient email address.' };
+  }
+
+  if (!transporter) {
+    console.log(
+      `[THANK-YOU MAIL] SMTP credentials not configured yet. Would send thank-you email to: ${recipientEmail}`
+    );
+    return {
+      success: false,
+      message: 'SMTP is not configured. Set SMTP_USER and SMTP_PASS in .env.local to send live emails.',
+    };
+  }
+
+  try {
+    const fromAddress = process.env.SMTP_FROM || `"Independent Minds Initiative" <${process.env.SMTP_USER}>`;
+    const { subject, html, text } = buildThankYouEmailContent({ ...recipient, email: recipientEmail });
+
+    await transporter.sendMail({
+      from: fromAddress,
+      to: recipientEmail, // Strictly single recipient — never CC/BCC other applicants
+      replyTo: ADMIN_EMAIL,
+      subject,
+      html,
+      text,
+    });
+
+    return { success: true, message: `Thank-you email delivered to ${recipientEmail}` };
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    console.error(`Failed to send thank-you email to ${recipientEmail}:`, errorMsg);
     return { success: false, message: errorMsg };
   }
 }
