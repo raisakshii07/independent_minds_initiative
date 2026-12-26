@@ -81,10 +81,31 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
     agreeToContact: false,
   });
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [submittedRecord, setSubmittedRecord] = useState<{
+    name: string;
+    email: string;
+    city: string;
+    role: string;
+    message: string;
+    agreeToContact: boolean;
+    alreadyExisted?: boolean;
+    note: string;
+  } | null>(null);
   const [formStatus, setFormStatus] = useState<{
     type: 'success' | 'error' | null;
     message: string;
   }>({ type: null, message: '' });
+
+  // Live countdown timer for per-email resend cooldown
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   // Fallback client-fetch if initialArticles was empty
   useEffect(() => {
@@ -111,17 +132,22 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
     (item) => selectedCategory === 'all' || item.category.toLowerCase() === selectedCategory.toLowerCase()
   );
 
-  const handleFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.agreeToContact) {
-      setFormStatus({
-        type: 'error',
-        message: 'Please agree to be contacted about Independent Minds Initiative activities.',
-      });
-      return;
+  const submitJoinPayload = async (
+    payload: {
+      name: string;
+      email: string;
+      city: string;
+      role: string;
+      message: string;
+      agreeToContact: boolean;
+    },
+    isResend = false
+  ) => {
+    if (isResend) {
+      setResending(true);
+    } else {
+      setSubmitting(true);
     }
-
-    setSubmitting(true);
     setFormStatus({ type: null, message: '' });
 
     const controller = new AbortController();
@@ -131,18 +157,22 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
       const res = await fetch('/api/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...payload, resend: isResend }),
         signal: controller.signal,
       });
       const data = await res.json();
 
       if (res.ok && data.success) {
-        setFormStatus({
-          type: 'success',
-          message:
-            data.message ||
-            'Thank you! Your registration has been received. Please check your inbox shortly for our welcome email.',
+        const note =
+          data.message ||
+          'Thank you for joining Independent Minds Initiative! Please check your inbox shortly.';
+        setFormStatus({ type: 'success', message: note });
+        setSubmittedRecord({
+          ...payload,
+          alreadyExisted: false,
+          note,
         });
+        setResendCooldown(typeof data.retryAfterSeconds === 'number' ? data.retryAfterSeconds : 120);
         setFormData({
           name: '',
           email: '',
@@ -151,8 +181,24 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
           message: '',
           agreeToContact: false,
         });
-        setShowJoinSuccessModal(true);
+        if (!isResend) {
+          setShowJoinSuccessModal(true);
+        }
+      } else if (res.status === 409 && data.alreadySubmitted) {
+        const note =
+          data.message ||
+          'Thank you! We already have a response on file for this email. You can resend your response below if needed.';
+        setSubmittedRecord({
+          ...payload,
+          alreadyExisted: true,
+          note,
+        });
+        setResendCooldown(typeof data.retryAfterSeconds === 'number' ? data.retryAfterSeconds : 0);
+        setFormStatus({ type: 'success', message: note });
       } else {
+        if (typeof data.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0) {
+          setResendCooldown(data.retryAfterSeconds);
+        }
         setFormStatus({
           type: 'error',
           message: data.error || 'Failed to submit application. Please try again.',
@@ -169,7 +215,41 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
     } finally {
       clearTimeout(timeoutId);
       setSubmitting(false);
+      setResending(false);
     }
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.agreeToContact) {
+      setFormStatus({
+        type: 'error',
+        message: 'Please agree to be contacted about Independent Minds Initiative activities.',
+      });
+      return;
+    }
+    await submitJoinPayload(formData, false);
+  };
+
+  const handleResendResponse = async () => {
+    if (!submittedRecord || resendCooldown > 0 || resending) return;
+    await submitJoinPayload(
+      {
+        name: submittedRecord.name,
+        email: submittedRecord.email,
+        city: submittedRecord.city,
+        role: submittedRecord.role,
+        message: submittedRecord.message,
+        agreeToContact: true,
+      },
+      true
+    );
+  };
+
+  const formatCooldown = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return mins > 0 ? `${mins}m ${secs.toString().padStart(2, '0')}s` : `${secs}s`;
   };
 
   return (
@@ -616,6 +696,126 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                 explore with Independent Minds Initiative.
               </p>
 
+              {submittedRecord ? (
+                <div
+                  style={{
+                    marginTop: '18px',
+                    padding: '24px',
+                    background: 'rgba(7, 23, 39, 0.72)',
+                    border: '1px solid var(--gold)',
+                    borderRadius: '8px',
+                  }}
+                >
+                  <div className="eyebrow" style={{ marginBottom: '8px' }}>
+                    {submittedRecord.alreadyExisted ? 'Response Already On File' : 'Thank You'}
+                  </div>
+                  <h4
+                    className="serif"
+                    style={{ fontSize: '1.35rem', color: 'var(--cream)', margin: '0 0 10px 0' }}
+                  >
+                    Thank you, {submittedRecord.name}!
+                  </h4>
+                  <p
+                    style={{
+                      fontSize: '0.9rem',
+                      lineHeight: 1.6,
+                      color: 'var(--cream)',
+                      margin: '0 0 12px 0',
+                    }}
+                  >
+                    {submittedRecord.note}
+                  </p>
+                  <p
+                    style={{
+                      fontSize: '0.78rem',
+                      color: 'var(--muted)',
+                      margin: '0 0 20px 0',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    Email: <strong style={{ color: 'var(--cream)' }}>{submittedRecord.email}</strong>
+                    {' · '}
+                    Interest: <strong style={{ color: 'var(--cream)' }}>{submittedRecord.role}</strong>
+                  </p>
+
+                  {formStatus.type === 'error' && formStatus.message && (
+                    <div
+                      className="form-message"
+                      role="status"
+                      style={{
+                        borderColor: '#e55353',
+                        color: '#fca5a5',
+                        marginBottom: '16px',
+                      }}
+                    >
+                      {formStatus.message}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={resending || resendCooldown > 0}
+                      onClick={handleResendResponse}
+                      style={{ opacity: resending || resendCooldown > 0 ? 0.65 : 1 }}
+                    >
+                      {resending
+                        ? 'Resending...'
+                        : resendCooldown > 0
+                        ? `Resend available in ${formatCooldown(resendCooldown)}`
+                        : 'Resend my response'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn outline"
+                      onClick={() => {
+                        setSubmittedRecord(null);
+                        setFormStatus({ type: null, message: '' });
+                      }}
+                    >
+                      Use a different email
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: '18px',
+                      paddingTop: '16px',
+                      borderTop: '1px solid var(--line)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+                      Want to connect immediately?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowJoinSuccessModal(true)}
+                      style={{
+                        background: 'rgba(217, 189, 120, 0.12)',
+                        border: '1px solid rgba(217, 189, 120, 0.4)',
+                        color: 'var(--gold)',
+                        padding: '5px 12px',
+                        borderRadius: '999px',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <span>Join Community Channels</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <form id="joinForm" onSubmit={handleFormSubmit}>
                 <div className="fields">
                   <div className="field">
@@ -768,6 +968,7 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                   </button>
                 </div>
               </form>
+              )}
             </div>
           </div>
         </section>

@@ -839,6 +839,119 @@ export async function updateApplicationEmailStatus(
   return true;
 }
 
+export async function getApplicationByEmail(email: string): Promise<CommunityApplication | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+
+  if (isMongoDbConfigured()) {
+    const conn = await connectToDatabase();
+    if (conn) {
+      const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const doc = await ApplicationModel.findOne({
+        email: new RegExp(`^${escaped}$`, 'i'),
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      if (!doc) return null;
+      return {
+        id: doc.customId || String(doc._id),
+        name: doc.name,
+        email: doc.email,
+        city: doc.city,
+        role: doc.role,
+        message: doc.message,
+        agreeToContact: doc.agreeToContact,
+        emailSent: doc.emailSent,
+        emailStatusMessage: doc.emailStatusMessage,
+        thankYouSent: doc.thankYouSent,
+        thankYouSentAt: doc.thankYouSentAt ? new Date(doc.thankYouSentAt).toISOString() : undefined,
+        thankYouStatusMessage: doc.thankYouStatusMessage,
+        createdAt: new Date(doc.createdAt).toISOString(),
+      };
+    }
+  }
+
+  // Local fallback
+  const db = await readDb();
+  const found = db.applications.find((a) => a.email.trim().toLowerCase() === normalized);
+  return found || null;
+}
+
+export async function updateApplicationByEmail(
+  email: string,
+  updates: {
+    name: string;
+    city: string;
+    role: string;
+    message: string;
+    agreeToContact: boolean;
+  }
+): Promise<CommunityApplication | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+
+  if (isMongoDbConfigured()) {
+    const conn = await connectToDatabase();
+    if (conn) {
+      const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const existing = await ApplicationModel.findOne({
+        email: new RegExp(`^${escaped}$`, 'i'),
+      }).sort({ createdAt: -1 });
+
+      if (!existing) return null;
+
+      // Preserve previous distinct message if user added a new one
+      const prevMsg = String(existing.message || '').trim();
+      const newMsg = String(updates.message || '').trim();
+      let mergedMessage = prevMsg;
+      if (newMsg && !prevMsg.toLowerCase().includes(newMsg.toLowerCase())) {
+        mergedMessage = prevMsg ? `${prevMsg}\n---\n${newMsg}` : newMsg;
+      }
+
+      existing.name = updates.name;
+      existing.city = updates.city;
+      existing.role = updates.role;
+      existing.message = mergedMessage;
+      existing.agreeToContact = updates.agreeToContact;
+      await existing.save();
+
+      return {
+        id: existing.customId || String(existing._id),
+        name: existing.name,
+        email: existing.email,
+        city: existing.city,
+        role: existing.role,
+        message: existing.message,
+        agreeToContact: existing.agreeToContact,
+        emailSent: existing.emailSent,
+        emailStatusMessage: existing.emailStatusMessage,
+        thankYouSent: existing.thankYouSent,
+        thankYouSentAt: existing.thankYouSentAt ? new Date(existing.thankYouSentAt).toISOString() : undefined,
+        thankYouStatusMessage: existing.thankYouStatusMessage,
+        createdAt: new Date(existing.createdAt).toISOString(),
+      };
+    }
+  }
+
+  // Local fallback
+  const db = await readDb();
+  const app = db.applications.find((a) => a.email.trim().toLowerCase() === normalized);
+  if (!app) return null;
+
+  app.name = updates.name;
+  app.city = updates.city;
+  app.role = updates.role;
+  if (updates.message.trim() && !app.message.includes(updates.message.trim())) {
+    app.message = app.message ? `${app.message}\n---\n${updates.message.trim()}` : updates.message.trim();
+  }
+  app.agreeToContact = updates.agreeToContact;
+  if (fs.existsSync(DB_FILE)) {
+    await writeDb(db);
+  }
+  return app;
+}
+
 export async function getApplications(): Promise<CommunityApplication[]> {
   if (isMongoDbConfigured()) {
     const conn = await connectToDatabase();
