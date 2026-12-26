@@ -50,45 +50,46 @@ export async function POST(req: NextRequest) {
       emailSent: false,
     });
 
-    // Send admin notification AND personal thank-you email to the applicant (no CC/BCC)
-    const [adminMailSettled, thankYouSettled] = await Promise.allSettled([
-      sendApplicationEmail(application),
-      sendThankYouEmail({
-        name: application.name,
-        email: application.email,
-        role: application.role,
-      }),
-    ]);
+    // Send admin notification + applicant thank-you email in the background
+    // so the user never gets stuck on "Submitting..." if SMTP is slow or blocked.
+    void (async () => {
+      try {
+        const [adminMailSettled, thankYouSettled] = await Promise.allSettled([
+          sendApplicationEmail(application),
+          sendThankYouEmail({
+            name: application.name,
+            email: application.email,
+            role: application.role,
+          }),
+        ]);
 
-    const adminEmailResult =
-      adminMailSettled.status === 'fulfilled'
-        ? adminMailSettled.value
-        : { success: false, message: String(adminMailSettled.reason) };
+        const adminEmailResult =
+          adminMailSettled.status === 'fulfilled'
+            ? adminMailSettled.value
+            : { success: false, message: String(adminMailSettled.reason) };
 
-    const thankYouResult =
-      thankYouSettled.status === 'fulfilled'
-        ? thankYouSettled.value
-        : { success: false, message: String(thankYouSettled.reason) };
+        const thankYouResult =
+          thankYouSettled.status === 'fulfilled'
+            ? thankYouSettled.value
+            : { success: false, message: String(thankYouSettled.reason) };
 
-    // Persist email delivery statuses back to the database
-    try {
-      await updateApplicationEmailStatus(application.id, {
-        emailSent: adminEmailResult.success,
-        emailStatusMessage: adminEmailResult.message,
-        thankYouSent: thankYouResult.success,
-        thankYouSentAt: thankYouResult.success ? new Date().toISOString() : undefined,
-        thankYouStatusMessage: thankYouResult.message,
-      });
-    } catch (statusErr) {
-      console.warn('Could not persist email status flags:', statusErr);
-    }
+        await updateApplicationEmailStatus(application.id, {
+          emailSent: adminEmailResult.success,
+          emailStatusMessage: adminEmailResult.message,
+          thankYouSent: thankYouResult.success,
+          thankYouSentAt: thankYouResult.success ? new Date().toISOString() : undefined,
+          thankYouStatusMessage: thankYouResult.message,
+        });
+      } catch (bgErr) {
+        console.warn('Background email dispatch failed:', bgErr);
+      }
+    })();
 
     return NextResponse.json({
       success: true,
       message:
-        'Thank you! Your registration has been received. Please check your inbox for our welcome message.',
+        'Thank you! Your registration has been received. Please check your inbox shortly for our welcome email.',
       applicationId: application.id,
-      thankYouEmailSent: thankYouResult.success,
     });
   } catch (err: unknown) {
     console.error('Error handling community application:', err);

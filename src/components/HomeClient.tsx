@@ -124,11 +124,15 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
     setSubmitting(true);
     setFormStatus({ type: null, message: '' });
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
     try {
       const res = await fetch('/api/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
+        signal: controller.signal,
       });
       const data = await res.json();
 
@@ -136,7 +140,8 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
         setFormStatus({
           type: 'success',
           message:
-            'Thank you! Your application has been received and forwarded to our team at Independentminds.in@gmail.com.',
+            data.message ||
+            'Thank you! Your registration has been received. Please check your inbox shortly for our welcome email.',
         });
         setFormData({
           name: '',
@@ -153,12 +158,16 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
           message: data.error || 'Failed to submit application. Please try again.',
         });
       }
-    } catch {
+    } catch (err) {
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
       setFormStatus({
         type: 'error',
-        message: 'Network error. Please check your connection and try again.',
+        message: isTimeout
+          ? 'The request took too long. Your details may still have been received — please try again in a moment.'
+          : 'Network error. Please check your connection and try again.',
       });
     } finally {
+      clearTimeout(timeoutId);
       setSubmitting(false);
     }
   };

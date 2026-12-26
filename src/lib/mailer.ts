@@ -32,6 +32,10 @@ function createTransporter() {
       user,
       pass,
     },
+    // Fail fast instead of hanging for minutes if outbound SMTP is blocked (e.g. Render Free)
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 8000,
   });
 }
 
