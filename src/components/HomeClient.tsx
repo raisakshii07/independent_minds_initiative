@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Article } from '@/lib/types';
 import {
@@ -36,8 +36,241 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
   const [loadingArticles, setLoadingArticles] = useState(false);
   const [currentYear, setCurrentYear] = useState<number>(2026);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
-  const [expandedArticles, setExpandedArticles] = useState<Record<string, boolean>>({});
+  const [expandedArticleId, setExpandedArticleId] = useState<string | null>(null);
+  const [fullRowArticleId, setFullRowArticleId] = useState<string | null>(null);
+  const [closingArticleId, setClosingArticleId] = useState<string | null>(null);
+  const [copiedArticleId, setCopiedArticleId] = useState<string | null>(null);
+  const articleRefs = useRef<Record<string, HTMLElement | null>>({});
+  const collapseRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const prevRectsRef = useRef<Map<string, DOMRect> | null>(null);
+  const closeRowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openContentRafRef = useRef<number | null>(null);
+  const cleanupListenerRef = useRef<(() => void) | null>(null);
+  const deepLinkHandledRef = useRef(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [socialsExpanded, setSocialsExpanded] = useState(false);
+
+  const handleShareArticle = async (art: Article) => {
+    const shareUrl = `${window.location.origin}/#article-${encodeURIComponent(art.id)}`;
+    const shareData = {
+      title: art.title,
+      text: `${art.title} — Independent Minds Initiative`,
+      url: shareUrl,
+    };
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share(shareData);
+        return;
+      }
+    } catch (err) {
+      // User dismissed native share sheet — do nothing
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+
+    // Fallback: copy direct article link to clipboard
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const tempInput = document.createElement('textarea');
+        tempInput.value = shareUrl;
+        tempInput.style.position = 'fixed';
+        tempInput.style.opacity = '0';
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand('copy');
+        document.body.removeChild(tempInput);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedArticleId(art.id);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        setCopiedArticleId(null);
+      }, 2200);
+    }
+  };
+
+  // Auto-open & scroll to a shared article link like /#article-<id>
+  useEffect(() => {
+    if (deepLinkHandledRef.current || articles.length === 0 || typeof window === 'undefined') return;
+    const hash = window.location.hash;
+    if (!hash || !hash.startsWith('#article-')) return;
+
+    const targetId = decodeURIComponent(hash.slice('#article-'.length));
+    const found = articles.find((a) => a.id === targetId);
+    if (!found) return;
+
+    deepLinkHandledRef.current = true;
+    setSelectedCategory('all');
+    setFullRowArticleId(found.id);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setExpandedArticleId(found.id);
+        const el = articleRefs.current[found.id];
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+  }, [articles]);
+
+  const captureArticleRects = () => {
+    const map = new Map<string, DOMRect>();
+    Object.entries(articleRefs.current).forEach(([key, el]) => {
+      if (el) map.set(key, el.getBoundingClientRect());
+    });
+    prevRectsRef.current = map;
+  };
+
+  const clearArticleTimers = () => {
+    if (closeRowTimerRef.current) {
+      clearTimeout(closeRowTimerRef.current);
+      closeRowTimerRef.current = null;
+    }
+    if (openContentRafRef.current !== null) {
+      cancelAnimationFrame(openContentRafRef.current);
+      openContentRafRef.current = null;
+    }
+    if (cleanupListenerRef.current) {
+      cleanupListenerRef.current();
+      cleanupListenerRef.current = null;
+    }
+  };
+
+  // Smooth position-only FLIP animation whenever an article enters or leaves full-row layout
+  useLayoutEffect(() => {
+    const prevRects = prevRectsRef.current;
+    prevRectsRef.current = null;
+    if (!prevRects || typeof window === 'undefined') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    Object.entries(articleRefs.current).forEach(([key, el]) => {
+      if (!el) return;
+      const prev = prevRects.get(key);
+      if (!prev) return;
+      const next = el.getBoundingClientRect();
+      const dx = prev.left - next.left;
+      const dy = prev.top - next.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+
+      el.getAnimations().forEach((anim) => anim.cancel());
+      el.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        {
+          duration: 420,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        }
+      );
+    });
+  }, [fullRowArticleId]);
+
+  useEffect(() => {
+    return () => {
+      clearArticleTimers();
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const collapseAllArticlesImmediately = () => {
+    clearArticleTimers();
+    setExpandedArticleId(null);
+    setClosingArticleId(null);
+    setFullRowArticleId(null);
+  };
+
+  const toggleArticleExpand = (id: string) => {
+    clearArticleTimers();
+    const isReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isCollapsing = expandedArticleId === id;
+
+    if (isCollapsing) {
+      if (isReducedMotion) {
+        setExpandedArticleId(null);
+        setClosingArticleId(null);
+        setFullRowArticleId(null);
+        return;
+      }
+
+      // Phase 1: Keep full-row span, summary & image steady while the body folds shut smoothly
+      setClosingArticleId(id);
+      setExpandedArticleId(null);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', '#insights');
+      }
+
+      // Only scroll up if the article's top is scrolled above the sticky header (prevents jitter)
+      const articleEl = articleRefs.current[id];
+      if (articleEl && articleEl.getBoundingClientRect().top < 84) {
+        articleEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      const finishClose = () => {
+        clearArticleTimers();
+        captureArticleRects();
+        setClosingArticleId(null);
+        setFullRowArticleId(null);
+      };
+
+      // Wait for the real CSS transitionend of grid-template-rows (no premature cut-off!)
+      const collapseEl = collapseRefs.current[id];
+      if (collapseEl) {
+        const onEnd = (e: TransitionEvent) => {
+          if (e.target === collapseEl && e.propertyName === 'grid-template-rows') {
+            finishClose();
+          }
+        };
+        collapseEl.addEventListener('transitionend', onEnd);
+        cleanupListenerRef.current = () => collapseEl.removeEventListener('transitionend', onEnd);
+      }
+
+      // Fallback in case transitionend doesn't fire (e.g. summary-only card or interrupted paint)
+      closeRowTimerRef.current = setTimeout(finishClose, collapseEl ? 500 : 280);
+      return;
+    }
+
+    // Opening (or switching directly to another article): FLIP cards into full-row layout
+    setClosingArticleId(null);
+    captureArticleRects();
+    setFullRowArticleId(id);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `#article-${encodeURIComponent(id)}`);
+    }
+
+    if (isReducedMotion) {
+      setExpandedArticleId(id);
+    } else {
+      // Delay two frames so CSS grid-template-rows: 0fr -> 1fr always animates cleanly
+      openContentRafRef.current = requestAnimationFrame(() => {
+        openContentRafRef.current = requestAnimationFrame(() => {
+          setExpandedArticleId(id);
+          openContentRafRef.current = null;
+          const el = articleRefs.current[id];
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+      });
+    }
+  };
   const [showJoinSuccessModal, setShowJoinSuccessModal] = useState(false);
   const [socialModalMode, setSocialModalMode] = useState<'submitted' | 'connect'>('connect');
   const socialExpandRef = useRef<HTMLDivElement>(null);
@@ -54,9 +287,12 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key !== 'Escape') return;
+      if (lightboxImage) {
         setLightboxImage(null);
+      } else if (showJoinSuccessModal) {
         setShowJoinSuccessModal(false);
+      } else {
         setSocialsExpanded(false);
         setMobileMenuOpen(false);
       }
@@ -67,7 +303,7 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [lightboxImage, showJoinSuccessModal]);
 
   // Lock background page scroll while any modal/lightbox is open
   useEffect(() => {
@@ -77,13 +313,6 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
       document.body.style.overflow = '';
     };
   }, [lightboxImage, showJoinSuccessModal]);
-
-  const toggleArticleExpand = (id: string) => {
-    setExpandedArticles((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
-  };
 
   const isImageFile = (url?: string): boolean => {
     if (!url) return false;
@@ -460,9 +689,59 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
         {/* Section 02: Learning Beyond the Screen */}
         <section className="section learning">
           <div className="wrap learning-grid">
-            <div className="orbit" aria-label="Abstract illustration of connected ideas">
-              <div className="orbit-core" style={{ fontFamily: 'var(--serif)', fontWeight: 700, letterSpacing: '0.08em', fontSize: '1rem' }}>IMI</div>
-              <div className="orbit-label">Ideas in motion</div>
+            <div className="orbit-wrap">
+              <div className="orbit" aria-label="Concentric orbits showing ideas moving from curiosity and thinking through dialogue and research into community and action">
+                {/* Outer Ring: Community & Action */}
+                <div className="orbit-ring orbit-ring-outer" aria-hidden="true">
+                  <div className="orbit-node orbit-node-top">
+                    <span className="orbit-label-upright">
+                      <span className="orbit-label-dot" />
+                      Action
+                    </span>
+                  </div>
+                  <div className="orbit-node orbit-node-bottom">
+                    <span className="orbit-label-upright">
+                      <span className="orbit-label-dot" />
+                      Community
+                    </span>
+                  </div>
+                </div>
+
+                {/* Middle Ring: Dialogue & Research */}
+                <div className="orbit-ring orbit-ring-middle" aria-hidden="true">
+                  <div className="orbit-node orbit-node-top">
+                    <span className="orbit-label-upright">
+                      <span className="orbit-label-dot" />
+                      Dialogue
+                    </span>
+                  </div>
+                  <div className="orbit-node orbit-node-bottom">
+                    <span className="orbit-label-upright">
+                      <span className="orbit-label-dot" />
+                      Research
+                    </span>
+                  </div>
+                </div>
+
+                {/* Inner Ring: Think & Curiosity */}
+                <div className="orbit-ring orbit-ring-inner" aria-hidden="true">
+                  <div className="orbit-node orbit-node-top">
+                    <span className="orbit-label-upright">
+                      <span className="orbit-label-dot" />
+                      Think
+                    </span>
+                  </div>
+                  <div className="orbit-node orbit-node-bottom">
+                    <span className="orbit-label-upright">
+                      <span className="orbit-label-dot" />
+                      Curiosity
+                    </span>
+                  </div>
+                </div>
+
+                <div className="orbit-core">IMI</div>
+              </div>
+              <div className="orbit-label">Ideas in motion · Think → Dialogue → Action</div>
             </div>
             <div>
               <div className="eyebrow">02 / Our approach</div>
@@ -563,7 +842,10 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                   className={`filter-btn ${selectedCategory === cat.id ? 'active' : ''}`}
                   data-filter={cat.id}
                   aria-pressed={selectedCategory === cat.id}
-                  onClick={() => setSelectedCategory(cat.id)}
+                  onClick={() => {
+                    setSelectedCategory(cat.id);
+                    collapseAllArticlesImmediately();
+                  }}
                 >
                   {cat.label}
                 </button>
@@ -574,7 +856,9 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
             <div className="articles" id="articleGrid">
               {filteredArticles.map((art) => {
                 const hasExternalLink = Boolean(art.linkUrl && /^https?:\/\//i.test(art.linkUrl));
-                const isExpanded = Boolean(expandedArticles[art.id]);
+                const isExpanded = expandedArticleId === art.id;
+                const isFullRow = fullRowArticleId === art.id;
+                const isClosing = closingArticleId === art.id;
                 const hasMoreContent = Boolean(
                   art.content?.trim() || (art.summary && art.summary.length > 165)
                 );
@@ -582,11 +866,52 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                 return (
                   <article
                     key={art.id}
-                    className={`article ${isExpanded ? 'expanded' : ''}`}
+                    id={`article-${art.id}`}
+                    ref={(node) => {
+                      articleRefs.current[art.id] = node;
+                    }}
+                    className={`article ${isFullRow ? 'expanded' : ''} ${isExpanded ? 'is-open' : ''} ${isClosing ? 'is-closing' : ''}`}
                     data-category={art.category}
                   >
-                    <div className="tag">{art.tag}</div>
-                    <h3>{art.title}</h3>
+                    <div className="article-top-row">
+                      <div className="tag">{art.tag}</div>
+                      <button
+                        type="button"
+                        className={`article-share-btn ${copiedArticleId === art.id ? 'copied' : ''}`}
+                        onClick={() => handleShareArticle(art)}
+                        aria-label={`Share ${art.title}`}
+                        title="Share article link"
+                      >
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          {copiedArticleId === art.id ? (
+                            <polyline points="20 6 9 17 4 12" />
+                          ) : (
+                            <>
+                              <circle cx="18" cy="5" r="3" />
+                              <circle cx="6" cy="12" r="3" />
+                              <circle cx="18" cy="19" r="3" />
+                              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                            </>
+                          )}
+                        </svg>
+                        <span>{copiedArticleId === art.id ? 'Copied' : 'Share'}</span>
+                      </button>
+                    </div>
+                    <h3>
+                      {hasMoreContent ? (
+                        <button
+                          type="button"
+                          className="article-title-btn"
+                          onClick={() => toggleArticleExpand(art.id)}
+                          aria-expanded={isExpanded}
+                        >
+                          {art.title}
+                        </button>
+                      ) : (
+                        art.title
+                      )}
+                    </h3>
 
                     {/* Dedicated Compact Framed Image Card for Mobile & Grid */}
                     {art.mediaUrl && isImageFile(art.mediaUrl) && (
@@ -620,20 +945,28 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                       </div>
                     )}
 
-                    {/* Summary & Content Body */}
+                    {/* Summary & Smooth In-Place Full-Row Expand */}
                     <div className="article-body">
-                      <p className={`article-summary-text ${!isExpanded && hasMoreContent ? 'clamped' : ''}`}>
+                      <p className={`article-summary-text ${!isFullRow && hasMoreContent ? 'clamped' : ''}`}>
                         {art.summary}
                       </p>
 
-                      {/* Extended Content when user clicks Read more */}
-                      {isExpanded && art.content && (
-                        <div className="article-full-content">
-                          {art.content}
+                      {art.content && (
+                        <div
+                          ref={(node) => {
+                            collapseRefs.current[art.id] = node;
+                          }}
+                          className={`article-collapse ${isExpanded ? 'open' : ''}`}
+                          aria-hidden={!isExpanded}
+                        >
+                          <div className="article-collapse-inner">
+                            <div className="article-full-content">
+                              {art.content}
+                            </div>
+                          </div>
                         </div>
                       )}
 
-                      {/* Read More / Read Less Toggle Button */}
                       {hasMoreContent && (
                         <button
                           type="button"
@@ -642,7 +975,10 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                           aria-expanded={isExpanded}
                         >
                           <span>{isExpanded ? 'Read less' : 'Read more'}</span>
-                          <span className="expand-arrow" style={{ transform: isExpanded ? 'rotate(180deg)' : 'none' }}>
+                          <span
+                            className="expand-arrow"
+                            style={{ transform: isExpanded ? 'rotate(180deg)' : 'none' }}
+                          >
                             ▾
                           </span>
                         </button>
