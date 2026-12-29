@@ -39,7 +39,13 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
   const [expandedArticles, setExpandedArticles] = useState<Record<string, boolean>>({});
   const [socialsExpanded, setSocialsExpanded] = useState(false);
   const [showJoinSuccessModal, setShowJoinSuccessModal] = useState(false);
+  const [socialModalMode, setSocialModalMode] = useState<'submitted' | 'connect'>('connect');
   const socialExpandRef = useRef<HTMLDivElement>(null);
+
+  const openSocialModal = (mode: 'submitted' | 'connect') => {
+    setSocialModalMode(mode);
+    setShowJoinSuccessModal(true);
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -47,9 +53,30 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
         setSocialsExpanded(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxImage(null);
+        setShowJoinSuccessModal(false);
+        setSocialsExpanded(false);
+        setMobileMenuOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
+
+  // Lock background page scroll while any modal/lightbox is open
+  useEffect(() => {
+    const isModalOpen = Boolean(lightboxImage || showJoinSuccessModal);
+    document.body.style.overflow = isModalOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [lightboxImage, showJoinSuccessModal]);
 
   const toggleArticleExpand = (id: string) => {
     setExpandedArticles((prev) => ({
@@ -182,7 +209,7 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
           agreeToContact: false,
         });
         if (!isResend) {
-          setShowJoinSuccessModal(true);
+          openSocialModal('submitted');
         }
       } else if (res.status === 409 && data.alreadySubmitted) {
         const note =
@@ -546,14 +573,10 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
             {/* Articles Grid */}
             <div className="articles" id="articleGrid">
               {filteredArticles.map((art) => {
-                const targetLink =
-                  art.linkUrl ||
-                  `mailto:Independentminds.in@gmail.com?subject=${encodeURIComponent(
-                    art.title + ' discussion'
-                  )}`;
+                const hasExternalLink = Boolean(art.linkUrl && /^https?:\/\//i.test(art.linkUrl));
                 const isExpanded = Boolean(expandedArticles[art.id]);
                 const hasMoreContent = Boolean(
-                  (art.summary && art.summary.length > 90) || art.content
+                  art.content?.trim() || (art.summary && art.summary.length > 165)
                 );
 
                 return (
@@ -639,14 +662,23 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                         </a>
                       )}
 
-                      <a
-                        className="text-link"
-                        href={targetLink}
-                        target={art.linkUrl?.startsWith('http') ? '_blank' : undefined}
-                        rel={art.linkUrl?.startsWith('http') ? 'noopener noreferrer' : undefined}
-                      >
-                        {art.linkUrl?.startsWith('http') ? 'Explore article ↗' : 'Suggest this topic ↗'}
-                      </a>
+                      {hasExternalLink ? (
+                        <a
+                          className="text-link"
+                          href={art.linkUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Explore article ↗
+                        </a>
+                      ) : (
+                        <span
+                          className="small"
+                          style={{ color: 'var(--muted)', opacity: 0.85, fontStyle: 'italic' }}
+                        >
+                          Full article coming soon
+                        </span>
+                      )}
                     </div>
                   </article>
                 );
@@ -796,7 +828,7 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setShowJoinSuccessModal(true)}
+                      onClick={() => openSocialModal('connect')}
                       style={{
                         background: 'rgba(217, 189, 120, 0.12)',
                         border: '1px solid rgba(217, 189, 120, 0.4)',
@@ -949,7 +981,7 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setShowJoinSuccessModal(true)}
+                    onClick={() => openSocialModal('connect')}
                     style={{
                       background: 'rgba(217, 189, 120, 0.12)',
                       border: '1px solid rgba(217, 189, 120, 0.4)',
@@ -1085,9 +1117,6 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
             <Link href="/privacy-policy" style={{ color: 'var(--muted)', marginLeft: '16px' }}>
               Privacy Policy
             </Link>
-            <Link href="/admin" style={{ color: 'var(--gold)', marginLeft: '16px' }}>
-              Admin Portal ↗
-            </Link>
           </div>
         </div>
       </footer>
@@ -1148,13 +1177,16 @@ export default function HomeClient({ initialArticles = [] }: HomeClientProps) {
             </button>
 
             <div className="social-modal-header">
-              <span className="social-modal-badge">✦ Registration Received</span>
+              <span className="social-modal-badge">
+                {socialModalMode === 'submitted' ? '✦ Registration Received' : '✦ Community Channels'}
+              </span>
               <h2 id="social-modal-title" className="social-modal-title">
-                Welcome to Independent Minds
+                {socialModalMode === 'submitted' ? 'Welcome to Independent Minds' : 'Join Independent Minds'}
               </h2>
               <p className="social-modal-sub">
-                Your application has been received and routed directly to our editorial team at Independentminds.in@gmail.com.
-                Connect with our active channels to participate in discussions, reading circles, and publication updates:
+                {socialModalMode === 'submitted'
+                  ? 'Your response has been received and queued for our team at Independentminds.in@gmail.com. Connect with our active channels below for discussions, reading circles, and updates:'
+                  : 'Connect directly with our active channels to follow discussions, reading circles, new articles, and upcoming updates:'}
               </p>
             </div>
 

@@ -27,18 +27,25 @@ export default function PrivacyPolicyPage() {
       <header className="header">
         <div className="wrap nav">
           <Link href="/" className="brand" aria-label="Independent Minds Initiative Home">
-            <span className="brand-badge">IMI</span>
-            <div className="brand-title">
-              <strong>Independent Minds Initiative</strong>
-              <span>Think freely. Learn deeply.</span>
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo-mark.png"
+              alt="Independent Minds Initiative Crest"
+              className="brand-logo-img"
+              width={38}
+              height={38}
+            />
+            <span>
+              INDEPENDENT MINDS
+              <br />
+              <span style={{ color: 'var(--gold)' }}>INITIATIVE</span>
+            </span>
           </Link>
-          <div className="navlinks open" style={{ display: 'flex' }}>
+          <div className="navlinks subpage-navlinks">
             <Link href="/#vision">Vision</Link>
             <Link href="/#focus">Focus areas</Link>
             <Link href="/#insights">Insights</Link>
-            <Link href="/#join">Join us</Link>
-            <Link href="/admin" style={{ color: 'var(--gold)' }}>Admin</Link>
+            <Link href="/#join" className="btn">Join the Community ↗</Link>
           </div>
         </div>
       </header>
@@ -243,8 +250,8 @@ export default function PrivacyPolicyPage() {
             <Link href="/#vision">Vision</Link>
             <Link href="/#focus">Focus areas</Link>
             <Link href="/#insights">Insights</Link>
+            <Link href="/#join">Join us</Link>
             <Link href="/privacy-policy" style={{ color: 'var(--gold)' }}>Privacy Policy</Link>
-            <Link href="/admin">Admin Portal ↗</Link>
           </div>
         </div>
       </footer>

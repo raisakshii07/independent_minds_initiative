@@ -18,29 +18,25 @@ export default function NotFound() {
       <header className="header">
         <div className="wrap nav">
           <Link href="/" className="brand" aria-label="Independent Minds Initiative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logo-mark.png"
-              alt="IMI"
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '6px',
-                objectFit: 'contain',
-                background: '#f4eddf',
-                border: '1px solid rgba(217, 189, 120, 0.45)',
-                flexShrink: 0,
-              }}
+              alt="Independent Minds Initiative Crest"
+              className="brand-logo-img"
+              width={38}
+              height={38}
             />
-            <div className="brand-title">
-              <strong>Independent Minds Initiative</strong>
-              <span>Think freely. Learn deeply.</span>
-            </div>
+            <span>
+              INDEPENDENT MINDS
+              <br />
+              <span style={{ color: 'var(--gold)' }}>INITIATIVE</span>
+            </span>
           </Link>
-          <div className="navlinks open" style={{ display: 'flex' }}>
+          <div className="navlinks subpage-navlinks">
             <Link href="/#vision">Vision</Link>
             <Link href="/#focus">Focus areas</Link>
             <Link href="/#insights">Insights</Link>
-            <Link href="/#join">Join us</Link>
+            <Link href="/#join" className="btn">Join the Community ↗</Link>
           </div>
         </div>
       </header>
